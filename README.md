@@ -40,6 +40,57 @@
 
 ---
 
+## MoonBit v0.8 開発環境（2026-02 更新）
+
+このリポジトリは MoonBit v0.8 を前提に開発環境をブートストラップ済み。
+運用は `mizchi/moonbit-template` と `mizchi/moonbit-practice` のワークフローをベースにしている。
+
+### 1) ローカルセットアップ
+
+```bash
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+export PATH="$HOME/.moon/bin:$PATH"
+moon version
+moon update
+just
+```
+
+`just` がない場合は以下を直接実行する。
+
+```bash
+moon fmt
+moon check --deny-warn --target js
+moon test --target js
+moon run src/main --target js
+```
+
+`native` ターゲットの検証（`just target=native check test`）にはシステムの C コンパイラ（`gcc` もしくは `clang`）が必要。
+
+### 2) 現在の開発ワークフロー（mizchi流を反映）
+
+- `just` で `fmt/check/test/run/info/release-check` を統一
+- pre-commit で `moon check --deny-warn` と `moon fmt` を実行
+- CI は `js` / `native` のマトリクスで `check` + `test`
+- snapshot test は `inspect(...)` + `moon test --update`
+- シンボル探索・リネームは `moon ide`（`peek-def`, `find-references`, `rename`）を優先
+
+初期構成として以下を配置済み:
+
+- `moon.mod.json`
+- `src/moon.pkg`, `src/lib.mbt`, `src/lib_test.mbt`, `src/lib_bench.mbt`
+- `src/main/moon.pkg`, `src/main/main.mbt`
+- `justfile`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `AGENTS.md`
+
+### 3) v0.8 で採用する実務ルール
+
+- `moon.pkg.json` ではなく `moon.pkg`（DSL）を使う
+- ループの終了値は `nobreak` を使う（`for ... else` は廃止方向）
+- `declare` で仕様先行の骨組みを作る（未実装は warning）
+- `moon install` を依存解決用途に使わない（`check/build` が依存同期）
+- 調査メモ: `docs/research/moonbit_v0_8_practice.md`
+
+---
+
 ## Fact Layer の設計思想
 
 Fact Layerは「確定的・取り消し不可な情報」だけを記録する台帳だ。金融取引における settlement の概念に近い。
@@ -229,14 +280,24 @@ Phase 0〜1 は wasmtime 不要。HTTP・Redis との通信は MoonBit native FF
 | 完了評価 | 実行エージェント自身が宣言 | 複数エージェント評価（未解決問題 #4・#6） |
 | 排他制御 | Redis SETNX | Fact Layer への参入宣言（Phase 2） |
 
-**依存パッケージ（`moon.pkg.json`）:**
+**依存設定（v0.8 推奨）:**
+
+`moon.mod.json`（モジュール依存）:
+
 ```json
 {
   "name": "tachikoma/agent",
   "deps": {
     "moonbitlang/core": "*"
-  },
-  "wasm-gc": true
+  }
+}
+```
+
+`agent/moon.pkg`（パッケージ設定、`moon.pkg.json` の後継 DSL）:
+
+```moonbit
+import {
+  "moonbitlang/core",
 }
 ```
 Phase 0〜1 は native ターゲット（`moon run`）で実行。HTTP・Redis・Embeddings API との通信は MoonBit native FFI で直接実装する。Phase 2 で Wasm ターゲットに切り替え、FFI は wasmtime host 側に移行する。
@@ -387,12 +448,15 @@ fn update_preference(ghost : Ghost, embedding : Array[Double], outcome : Outcome
 
 ## ディレクトリ構造
 
+> 以下は目標とする最終構成。
+> 現在のブートストラップ実装は `src/` + `justfile` + CI + pre-commit（v0.8運用）を先行配置している。
+
 ```
 /
 ├── README.md
 ├── moon.mod.json                 # MoonBit モジュール定義
 ├── agent/                        # エージェントコア（MoonBit パッケージ）
-│   ├── moon.pkg.json
+│   ├── moon.pkg
 │   ├── main.mbt                  # エントリーポイント
 │   ├── server.mbt                # A2A サーバー（Phase 0〜1: native FFI、Phase 2〜: wasmtime FFI）
 │   ├── card.mbt                  # Agent Card（/.well-known/agent.json）
@@ -402,12 +466,12 @@ fn update_preference(ghost : Ghost, embedding : Array[Double], outcome : Outcome
 │   ├── ghost.mbt                 # Ghost Layer（Phase 0: ローカルJSON、Phase 2: 分散）
 │   └── fact_client.mbt           # Fact Layer（Phase 0: ローカル、Phase 2: CRDT台帳）
 ├── types/                        # 共有データ構造
-│   ├── moon.pkg.json
+│   ├── moon.pkg
 │   ├── task.mbt                  # Task・TaskState・parent_task_id
 │   ├── ghost.mbt                 # Ghost・TaskRecord・Outcome
 │   └── fact.mbt                  # Fact エントリの型定義
 ├── crdt/                         # Phase 2〜: CRDT 実装（MoonBit）
-│   ├── moon.pkg.json
+│   ├── moon.pkg
 │   ├── or_set.mbt
 │   ├── g_counter.mbt
 │   └── gossip.mbt
@@ -428,6 +492,8 @@ fn update_preference(ghost : Ghost, embedding : Array[Double], outcome : Outcome
     │   ├── 03_bootstrap.md
     │   ├── 04_evaluation_mechanism.md
     │   └── 05_crdt_divergence.md
+    ├── research/
+    │   └── moonbit_v0_8_practice.md
     └── research_refs.md
 ```
 
@@ -462,3 +528,7 @@ MoonBit → Wasm の延長線上に、OS カーネル的な実行層を作るア
 | arXiv:2502.08788 | Zhang et al. (NeurIPS 2025): Multi-Agent Debate の失敗モード | 均質性問題の根拠 |
 | arXiv:2504.00587 | AgentNet (NeurIPS 2025): 中央オーケストレーターなし MAS | 分散構造の先行研究 |
 | Smith (1980) IEEE | Contract Net Protocol | 差異把握のための古典 |
+| MoonBit Blog (2026-02-09) | MoonBit 0.8.0 Released | v0.8 の移行ポイント（`moon.pkg`、`declare`、`nobreak`） |
+| mizchi/moonbit-template | MoonBit project template | 開発ワークフロー（`just`、CI、pre-commit）の実装参考 |
+| mizchi/moonbit-practice | MoonBit best-practices plugin | `moon ide` 中心の探索/リファクタ運用 |
+| zenn.dev/mizchi/articles/introduce-moonbit | MoonBit が WebAssembly 時代の理想(の原型)だった | MoonBit 採用背景の実践知 |

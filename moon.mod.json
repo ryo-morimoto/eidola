@@ -1,0 +1,11 @@
+{
+  "name": "ryo-morimoto/eidola",
+  "version": "0.1.0",
+  "readme": "README.md",
+  "repository": "https://github.com/ryo-morimoto/eidola",
+  "license": "Apache-2.0",
+  "keywords": ["moonbit", "agent", "tachikoma"],
+  "description": "Distributed autonomous agent infrastructure in MoonBit.",
+  "source": "src",
+  "preferred-target": "js"
+}

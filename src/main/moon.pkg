@@ -1,0 +1,7 @@
+import {
+  "ryo-morimoto/eidola" @app,
+}
+
+options(
+  "is-main": true,
+)
